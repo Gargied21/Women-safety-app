@@ -32,16 +32,29 @@ try {
 const triggerSOS = async (req, res) => {
   const { latitude, longitude } = req.body;
 
-  if (!latitude || !longitude) {
+  if (
+    latitude === undefined ||
+    longitude === undefined ||
+    !Number.isFinite(Number(latitude)) ||
+    !Number.isFinite(Number(longitude))
+  ) {
     return res
       .status(400)
       .json({ success: false, message: "Coordinates are required" });
   }
 
   try {
-    const user = await User.findById(req.user.id);
+    const existingUser = await User.findById(req.user.id);
 
-    if (!user.emergencyContacts || user.emergencyContacts.length === 0) {
+    if (!existingUser) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User no longer exists" });
+    }
+    if (
+      !existingUser.emergencyContacts ||
+      existingUser.emergencyContacts.length === 0
+    ) {
       return res.status(400).json({
         success: false,
         message: "No emergency contacts found. Please add at least one contact first.",
@@ -51,24 +64,21 @@ const triggerSOS = async (req, res) => {
     // Generate unique tracking token valid for 2 hours
     const trackingToken = crypto.randomBytes(32).toString("hex");
     const googleMapsLink = `https://www.google.com/maps?q=${latitude},${longitude}`;
-    const liveTrackingLink = `${process.env.CLIENT_URL}/track/${trackingToken}`;
+    const clientUrl =
+      process.env.CLIENT_URL ||
+      process.env.RENDER_EXTERNAL_URL ||
+      "http://localhost:3000";
+    const liveTrackingLink = `${clientUrl}/track/${trackingToken}`;
     const timestamp = new Date().toLocaleTimeString("en-IN", {
       timeZone: "Asia/Kolkata",
     });
 
-    // Save tracking token to user document
-    user.trackingToken = trackingToken;
-    user.trackingTokenExpiry = new Date(Date.now() + 2 * 60 * 60 * 1000); // 2 hrs
-
-    // Record alert in history
-    user.alertHistory.push({
-      triggeredAt: new Date(),
+    const user = await User.saveSOS(req.user.id, {
+      trackingToken,
+      trackingTokenExpiry: new Date(Date.now() + 2 * 60 * 60 * 1000),
       latitude,
       longitude,
-      contactsNotified: user.emergencyContacts.length,
     });
-
-    await user.save();
 
     const message =
       `🚨 EMERGENCY ALERT 🚨\n` +
@@ -121,10 +131,7 @@ const triggerSOS = async (req, res) => {
 // ── @access Public (shared with emergency contacts) ──────────
 const getTrackingData = async (req, res) => {
   try {
-    const user = await User.findOne({
-      trackingToken: req.params.token,
-      trackingTokenExpiry: { $gt: new Date() },
-    }).select("name trackingToken");
+    const user = await User.findActiveTrackingToken(req.params.token);
 
     if (!user) {
       return res
@@ -146,10 +153,7 @@ const getTrackingData = async (req, res) => {
 // ── @access Private ──────────────────────────────────────────
 const cancelSOS = async (req, res) => {
   try {
-    await User.findByIdAndUpdate(req.user.id, {
-      trackingToken: null,
-      trackingTokenExpiry: null,
-    });
+    await User.cancelSOS(req.user.id);
     res.json({
       success: true,
       message: "SOS cancelled. You are marked safe.",
@@ -163,10 +167,9 @@ const cancelSOS = async (req, res) => {
 // ── @access Private ──────────────────────────────────────────
 const getAlertHistory = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select("alertHistory");
     res.json({
       success: true,
-      history: (user.alertHistory || []).reverse().slice(0, 10), // latest 10
+      history: await User.getAlertHistory(req.user.id),
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

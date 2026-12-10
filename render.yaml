@@ -9,7 +9,17 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: MONGO_URI
-        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: safeguard-db
+          property: connectionString
+      - key: CLIENT_URL
+        value: https://women-safety-app-lyart.vercel.app
       - key: JWT_SECRET
         generateValue: true
+
+databases:
+  - name: safeguard-db
+    plan: 0.1c-256mb
+    databaseName: safeguard
+    user: safeguard

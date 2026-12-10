@@ -1,6 +1,6 @@
 # 🛡️ SafeGuard — Women's Safety App
 
-A full-stack MERN (MongoDB · Express · React · Node) safety app with:
+A full-stack PostgreSQL · Express · React · Node safety app with:
 - 🚨 **SOS Button** — hold 3 sec to alert all emergency contacts with live GPS link
 - 📡 **Live Location Tracking** — real-time via Socket.io (emergency contacts watch on map)
 - 👥 **Emergency Contacts** — add up to 5 people to be SMS-alerted on SOS
@@ -31,8 +31,8 @@ women-safety-app/
 │
 └── server/          ← Node/Express backend
     ├── server.js    ← Entry point
-    ├── config/db.js ← MongoDB Atlas connection
-    ├── models/      ← User (with embedded contacts + alert history)
+    ├── config/db.js ← PostgreSQL connection and schema setup
+    ├── models/      ← Parameterized PostgreSQL queries
     ├── controllers/ ← auth, sos, contacts
     ├── routes/      ← /api/auth, /api/sos, /api/contacts
     ├── middleware/  ← JWT protect middleware
@@ -47,7 +47,7 @@ women-safety-app/
 ### Prerequisites
 - **Node.js** v18+ — https://nodejs.org
 - **VS Code** — https://code.visualstudio.com
-- **MongoDB Atlas** account (free) — https://cloud.mongodb.com
+- **PostgreSQL** database (local or hosted)
 
 ---
 
@@ -60,33 +60,38 @@ code women-safety-app
 
 ---
 
-### Step 2 — Set Up MongoDB Atlas (Database)
+### Step 2 — Set Up PostgreSQL
 
-1. Go to https://cloud.mongodb.com → sign up free
-2. Create a **free M0 cluster** (any region)
-3. Under **Database Access** → Add a database user (username + password)
-4. Under **Network Access** → Add IP `0.0.0.0/0` (allow all, for dev)
-5. Under **Database** → Connect → **Compass** or **Drivers** → copy the URI:
-   ```
-   mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/safety-app?retryWrites=true&w=majority
-   ```
-6. Open `server/.env` and replace `MONGO_URI` with your URI
+Create a local database named `safeguard`, or provision a hosted PostgreSQL
+database with SSL enabled. Copy its connection string:
 
----
+```text
+postgresql://<username>:<password>@<host>:5432/<database>
+```
+
+For local development with PostgreSQL installed, create the database with:
+
+```bash
+createdb safeguard
+```
 
 ### Step 3 — Configure `server/.env`
 
 ```env
 PORT=5000
-MONGO_URI=<your MongoDB Atlas connection URI>
+DATABASE_URL=postgresql://<username>:<password>@<host>:5432/<database>
 JWT_SECRET=<a long, randomly generated secret>
 CLIENT_URL=http://localhost:3000
 
-# Optional — leave as-is for demo mode (no real SMS)
-TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-TWILIO_AUTH_TOKEN=your_twilio_auth_token
-TWILIO_PHONE_NUMBER=+1xxxxxxxxxx
+# Optional — leave unset for demo mode (no real SMS)
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_PHONE_NUMBER=
 ```
+
+The server creates the required PostgreSQL tables and indexes on startup.
+For local PostgreSQL without SSL, use a connection URL without `sslmode=require`.
+Hosted production connections use SSL.
 
 ---
 
@@ -103,7 +108,7 @@ npm run dev
 You should see:
 ```
 🛡️  SafeGuard Safety Server running on port 5000
-✅ MongoDB Connected: cluster0.xxxxx.mongodb.net
+✅ PostgreSQL connected: safeguard
 📡 API ready at http://localhost:5000/api
 🔌 WebSocket ready for live tracking
 ```
@@ -120,41 +125,28 @@ Browser opens at **http://localhost:3000** 🎉
 
 ## ☁️ Deployment Configuration
 
-Build and deploy the React app from the `client` directory (`npm run build`).
-In production, the frontend uses its own origin for API requests unless
-`REACT_APP_API_URL` is set. This works when the backend is served on the same
-domain. If the backend is deployed separately, set `REACT_APP_API_URL` in the
-frontend host's build environment to the backend's public origin (for example,
-`https://api.example.com`), then redeploy the frontend.
+The Render Blueprint provisions a paid PostgreSQL database and connects it to
+the backend through `DATABASE_URL`. Set the Vercel frontend's
+`REACT_APP_API_URL` to the Render backend's public URL, then redeploy the
+frontend. The backend's `CLIENT_URL` must match the frontend's public URL.
+Database charges depend on the selected Render plan.
 
-On the backend host, set `CLIENT_URL` to the frontend's public origin and
-configure the production `MONGO_URI` and `JWT_SECRET`. Do not use
-`http://localhost:5000` as the frontend API URL in a production build:
-visitors' browsers would send API requests to their own computers.
+The PostgreSQL schema is created automatically at backend startup. Existing
+MongoDB records are not copied automatically; export and migrate them before
+switching if you need to preserve existing accounts, contacts, or SOS history.
 
 ---
 
 ## 🗄️ Database Schema
 
-MongoDB Atlas — database: `safety-app`, collection: `users`
+PostgreSQL database `safeguard` uses three tables:
 
-```js
-User {
-  name: String,
-  email: String (unique),
-  phone: String (E.164 format, e.g. +919876543210),
-  password: String (bcrypt hashed, never returned),
-  emergencyContacts: [
-    { name, phone, relationship: "family"|"friend"|"colleague"|"other" }
-  ],  // max 5
-  alertHistory: [
-    { triggeredAt, latitude, longitude, contactsNotified, cancelledAt }
-  ],
-  trackingToken: String | null,       // live tracking session
-  trackingTokenExpiry: Date | null,   // 2-hour expiry
-  createdAt, updatedAt
-}
-```
+- `users` — account details, password hashes, and active tracking token
+- `emergency_contacts` — up to five contacts per user; deleted with the user
+- `alert_history` — SOS coordinates and notification counts; deleted with the user
+
+Passwords are stored as bcrypt hashes. API responses never include password
+hashes.
 
 ---
 
@@ -184,7 +176,7 @@ User {
 Without Twilio, the app runs in **Demo Mode** — SOS is logged to console instead of sending real SMS.
 
 To enable real SMS:
-1. Sign up at https://twilio.com (free trial gives ~$15 credits)
+1. Sign up at https://twilio.com
 2. Get your Account SID, Auth Token, and a Twilio phone number
 3. Add them to `server/.env`
 4. Emergency contacts' phones must be in E.164 format: `+919876543210`
@@ -205,11 +197,12 @@ To enable real SMS:
 
 | Problem | Fix |
 |---------|-----|
-| `MongoDB connection error` | Check MONGO_URI in server/.env, ensure IP is whitelisted in Atlas |
+| `DATABASE_URL must be configured` | Set `DATABASE_URL` in `server/.env` or the hosting provider |
+| `PostgreSQL startup error` | Verify the database is running and the connection string/SSL settings are correct |
 | `Module not found: leaflet` | Run `npm install` in the client folder |
 | `Port 3000 already in use` | Kill the process: `npx kill-port 3000` |
 | `Location permission denied` | Allow location in browser settings |
-| CORS error in browser | Ensure `CLIENT_URL=http://localhost:3000` in server/.env |
+| CORS error in browser | Set backend `CLIENT_URL` to the frontend's exact public origin |
 
 ---
 

@@ -6,16 +6,13 @@ const express = require("express");
 const http = require("http");
 const path = require("path");
 const cors = require("cors");
-const connectDB = require("./config/db");
+const { connectDB } = require("./config/db");
 const { initSocket } = require("./socket");
 
 // Route imports
 const authRoutes = require("./routes/authRoutes");
 const sosRoutes = require("./routes/sosRoutes");
 const contactRoutes = require("./routes/contactRoutes");
-
-// Connect to MongoDB Atlas
-connectDB();
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -61,8 +58,17 @@ app.get("*", (req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-httpServer.listen(PORT, () => {
-  console.log(`\n🛡️  SafeGuard Safety Server running on port ${PORT}`);
-  console.log(`📡 API ready at http://localhost:${PORT}/api`);
-  console.log(`🔌 WebSocket ready for live tracking\n`);
+
+const startServer = async () => {
+  await connectDB();
+  httpServer.listen(PORT, () => {
+    console.log(`\n🛡️  SafeGuard Safety Server running on port ${PORT}`);
+    console.log(`📡 API ready at http://localhost:${PORT}/api`);
+    console.log(`🔌 WebSocket ready for live tracking\n`);
+  });
+};
+
+startServer().catch((error) => {
+  console.error("❌ PostgreSQL startup error:", error);
+  process.exit(1);
 });

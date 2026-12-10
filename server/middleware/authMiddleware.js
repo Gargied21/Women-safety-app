@@ -21,24 +21,26 @@ const protect = async (req, res, next) => {
       .json({ success: false, message: "Not authorized — no token provided" });
   }
 
+  let decoded;
   try {
-    // Verify token signature and expiry
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (error) {
+    return res
+      .status(401)
+      .json({ success: false, message: "Token is invalid or expired" });
+  }
 
-    // Attach user to request (excluding password field)
-    req.user = await User.findById(decoded.id).select("-password");
-
+  try {
+    req.user = await User.findById(decoded.id);
     if (!req.user) {
       return res
         .status(401)
         .json({ success: false, message: "User no longer exists" });
     }
-
     next();
   } catch (error) {
-    return res
-      .status(401)
-      .json({ success: false, message: "Token is invalid or expired" });
+    console.error("Authentication database lookup failed:", error);
+    res.status(500).json({ success: false, message: "Failed to verify user" });
   }
 };
 
