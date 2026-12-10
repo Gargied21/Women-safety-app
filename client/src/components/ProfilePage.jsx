@@ -160,7 +160,7 @@ const ProfilePage = () => {
           </div>
           <div className="flex justify-between">
             <span>Stack</span>
-            <span className="text-white font-medium">MERN + Socket.io</span>
+            <span className="text-white font-medium">React + PostgreSQL</span>
           </div>
           <div className="flex justify-between">
             <span>License</span>

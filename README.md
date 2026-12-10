@@ -2,7 +2,7 @@
 
 A full-stack PostgreSQL · Express · React · Node safety app with:
 - 🚨 **SOS Button** — hold 3 sec to alert all emergency contacts with live GPS link
-- 📡 **Live Location Tracking** — real-time via Socket.io (emergency contacts watch on map)
+- 📡 **Live Location Tracking** — secure location updates, with a live map for emergency contacts
 - 👥 **Emergency Contacts** — add up to 5 people to be SMS-alerted on SOS
 - 🗺️ **Safe Places Map** — nearby police stations, hospitals using OpenStreetMap
 - ⏰ **Safety Check-in Timer** — set countdown; beeps if you don't check in
@@ -25,20 +25,24 @@ women-safety-app/
 │   │   │   └── Register.jsx
 │   │   ├── components/    ← All feature components
 │   │   ├── context/       ← AuthContext (JWT state)
-│   │   ├── hooks/         ← useGeolocation, useSocket
+│   │   ├── hooks/         ← useGeolocation, useLiveTracking
 │   │   └── utils/api.js   ← Axios with JWT interceptors
-│   └── .env               ← REACT_APP_API_URL ✅ (added)
+│   └── .env           ← Optional local client configuration
 │
 └── server/          ← Node/Express backend
-    ├── server.js    ← Entry point
+    ├── server.js    ← Local/Render entry point
+    ├── app.js       ← Shared Express routes for Vercel Functions
     ├── config/db.js ← PostgreSQL connection and schema setup
     ├── models/      ← Parameterized PostgreSQL queries
     ├── controllers/ ← auth, sos, contacts
     ├── routes/      ← /api/auth, /api/sos, /api/contacts
     ├── middleware/  ← JWT protect middleware
-    ├── socket.js    ← Socket.io live location rooms
+    ├── socket.js    ← Socket.io for standalone server deployments
     └── .env         ← All secrets
 ```
+
+`api/[...path].js` is the Vercel serverless API handler. `vercel.json` configures
+the frontend build and SPA routing.
 
 ---
 
@@ -125,11 +129,24 @@ Browser opens at **http://localhost:3000** 🎉
 
 ## ☁️ Deployment Configuration
 
-The Render Blueprint provisions a paid PostgreSQL database and connects it to
-the backend through `DATABASE_URL`. Set the Vercel frontend's
-`REACT_APP_API_URL` to the Render backend's public URL, then redeploy the
-frontend. The backend's `CLIENT_URL` must match the frontend's public URL.
-Database charges depend on the selected Render plan.
+Vercel serves the React build and runs the Express API as serverless functions
+from the same project and domain. Set the Vercel project's root directory to
+the repository root (not `client/`), then configure these Production
+environment variables:
+
+- `DATABASE_URL` or `POSTGRES_URL` — a hosted PostgreSQL connection string
+- `JWT_SECRET` — a long, random secret
+- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_PHONE_NUMBER` — optional;
+  without these, alerts run in demo mode
+
+Redeploy after adding environment variables. API requests use the same domain
+as the frontend, so `REACT_APP_API_URL` is not needed. Emergency contacts'
+tracking pages poll the API for locations; this works with Vercel serverless
+functions, which do not keep a Socket.IO connection alive.
+
+The local/Render `server/server.js` entry point remains available for running
+the backend as a long-lived Express and Socket.IO server. Do not configure
+both `DATABASE_URL` and `POSTGRES_URL` with different databases.
 
 The PostgreSQL schema is created automatically at backend startup. Existing
 MongoDB records are not copied automatically; export and migrate them before
@@ -144,6 +161,7 @@ PostgreSQL database `safeguard` uses three tables:
 - `users` — account details, password hashes, and active tracking token
 - `emergency_contacts` — up to five contacts per user; deleted with the user
 - `alert_history` — SOS coordinates and notification counts; deleted with the user
+  and includes the tracking token and latest live coordinates for active alerts
 
 Passwords are stored as bcrypt hashes. API responses never include password
 hashes.
@@ -165,6 +183,7 @@ hashes.
 | DELETE | /api/sos/cancel        | ✅   | Cancel SOS / mark safe               |
 | GET    | /api/sos/history       | ✅   | Last 10 SOS alerts                   |
 | GET    | /api/sos/track/:token  | ❌   | Public — get tracking session info   |
+| PUT    | /api/sos/track/:token/location | ✅ | Update live location for an SOS     |
 | GET    | /api/health            | ❌   | Health check                         |
 
 **Auth**: Send `Authorization: Bearer <token>` header.

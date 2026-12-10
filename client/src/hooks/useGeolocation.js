@@ -49,7 +49,7 @@ const useGeolocation = (options = {}) => {
     });
   };
 
-  // ── Continuous tracking (for live Socket.io broadcast) ───
+  // ── Continuous tracking for SOS location updates ─────────
   const startTracking = () => {
     if (!navigator.geolocation) {
       setError("Geolocation is not supported.");

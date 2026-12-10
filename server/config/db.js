@@ -3,6 +3,7 @@
 const { Pool } = require("pg");
 
 let pool;
+let schemaReady;
 
 const getPool = () => {
   if (!pool) {
@@ -18,6 +19,7 @@ const getPool = () => {
     pool = new Pool({
       connectionString,
       ssl: requiresSsl ? { rejectUnauthorized: false } : undefined,
+      max: process.env.VERCEL ? 1 : 10,
     });
     pool.on("error", (error) => {
       console.error("Unexpected PostgreSQL pool error:", error);
@@ -27,7 +29,7 @@ const getPool = () => {
   return pool;
 };
 
-const connectDB = async () => {
+const initializeSchema = async () => {
   const db = getPool();
 
   await db.query(`
@@ -62,9 +64,15 @@ const connectDB = async () => {
       triggered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       latitude DOUBLE PRECISION,
       longitude DOUBLE PRECISION,
+      tracking_token TEXT UNIQUE,
+      location_updated_at TIMESTAMPTZ,
       contacts_notified INTEGER NOT NULL DEFAULT 0,
       cancelled_at TIMESTAMPTZ
     );
+
+    ALTER TABLE alert_history
+      ADD COLUMN IF NOT EXISTS tracking_token TEXT UNIQUE,
+      ADD COLUMN IF NOT EXISTS location_updated_at TIMESTAMPTZ;
 
     CREATE INDEX IF NOT EXISTS alert_history_user_triggered_idx
       ON alert_history(user_id, triggered_at DESC);
@@ -72,6 +80,16 @@ const connectDB = async () => {
 
   const { rows } = await db.query("SELECT current_database() AS database");
   console.log(`✅ PostgreSQL connected: ${rows[0].database}`);
+};
+
+const connectDB = async () => {
+  if (!schemaReady) {
+    schemaReady = initializeSchema().catch((error) => {
+      schemaReady = undefined;
+      throw error;
+    });
+  }
+  await schemaReady;
 };
 
 module.exports = { connectDB, getPool };

@@ -234,15 +234,21 @@ const saveSOS = async (userId, { trackingToken, trackingTokenExpiry, latitude, l
       [userId]
     );
     await client.query(
+      `UPDATE alert_history SET cancelled_at = NOW()
+       WHERE user_id = $1 AND tracking_token IS NOT NULL AND cancelled_at IS NULL`,
+      [userId]
+    );
+    await client.query(
       `UPDATE users
        SET tracking_token = $1, tracking_token_expiry = $2, updated_at = NOW()
        WHERE id = $3`,
       [trackingToken, trackingTokenExpiry, userId]
     );
     await client.query(
-      `INSERT INTO alert_history (user_id, latitude, longitude, contacts_notified)
-       VALUES ($1, $2, $3, $4)`,
-      [userId, latitude, longitude, count.rows[0].count]
+      `INSERT INTO alert_history
+         (user_id, latitude, longitude, tracking_token, location_updated_at, contacts_notified)
+       VALUES ($1, $2, $3, $4, NOW(), $5)`,
+      [userId, latitude, longitude, trackingToken, count.rows[0].count]
     );
 
     const user = mapUser(rows[0]);
@@ -257,22 +263,64 @@ const saveSOS = async (userId, { trackingToken, trackingTokenExpiry, latitude, l
 
 const findActiveTrackingToken = async (token) => {
   const { rows } = await getPool().query(
-    `SELECT name, tracking_token FROM users
-     WHERE tracking_token = $1 AND tracking_token_expiry > NOW()`,
+    `SELECT u.name, a.latitude, a.longitude, a.location_updated_at,
+       a.cancelled_at, a.triggered_at,
+       (a.cancelled_at IS NULL AND a.triggered_at > NOW() - INTERVAL '2 hours') AS active
+     FROM alert_history a
+     JOIN users u ON u.id = a.user_id
+     WHERE a.tracking_token = $1`,
     [token]
   );
   return rows[0]
-    ? { name: rows[0].name, trackingToken: rows[0].tracking_token }
+    ? {
+        name: rows[0].name,
+        latitude: rows[0].latitude,
+        longitude: rows[0].longitude,
+        locationUpdatedAt: rows[0].location_updated_at,
+        active: rows[0].active,
+        cancelled: Boolean(rows[0].cancelled_at),
+      }
     : null;
+};
+
+const updateTrackingLocation = async (userId, trackingToken, latitude, longitude) => {
+  assertId(userId);
+  const { rowCount } = await getPool().query(
+    `UPDATE alert_history a
+     SET latitude = $3, longitude = $4, location_updated_at = NOW()
+     FROM users u
+     WHERE a.user_id = u.id
+       AND a.user_id = $1
+       AND a.tracking_token = $2
+       AND a.cancelled_at IS NULL
+       AND a.triggered_at > NOW() - INTERVAL '2 hours'
+       AND u.tracking_token = $2
+       AND u.tracking_token_expiry > NOW()`,
+    [userId, trackingToken, latitude, longitude]
+  );
+  return rowCount > 0;
 };
 
 const cancelSOS = async (userId) => {
   assertId(userId);
-  await getPool().query(
-    `UPDATE users SET tracking_token = NULL, tracking_token_expiry = NULL,
-      updated_at = NOW() WHERE id = $1`,
-    [userId]
-  );
+  await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE alert_history
+       SET cancelled_at = NOW()
+       WHERE id = (
+         SELECT id FROM alert_history
+         WHERE user_id = $1 AND cancelled_at IS NULL
+         ORDER BY triggered_at DESC, id DESC
+         LIMIT 1
+       )`,
+      [userId]
+    );
+    await client.query(
+      `UPDATE users SET tracking_token = NULL, tracking_token_expiry = NULL,
+        updated_at = NOW() WHERE id = $1`,
+      [userId]
+    );
+  });
 };
 
 const getAlertHistory = async (userId) => {
@@ -296,4 +344,5 @@ module.exports = {
   getAlertHistory,
   replaceContacts,
   saveSOS,
+  updateTrackingLocation,
 };

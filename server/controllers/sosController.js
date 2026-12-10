@@ -66,6 +66,9 @@ const triggerSOS = async (req, res) => {
     const googleMapsLink = `https://www.google.com/maps?q=${latitude},${longitude}`;
     const clientUrl =
       process.env.CLIENT_URL ||
+      (process.env.VERCEL_PROJECT_PRODUCTION_URL &&
+        `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) ||
+      (process.env.VERCEL_URL && `https://${process.env.VERCEL_URL}`) ||
       process.env.RENDER_EXTERNAL_URL ||
       "http://localhost:3000";
     const liveTrackingLink = `${clientUrl}/track/${trackingToken}`;
@@ -143,9 +146,58 @@ const getTrackingData = async (req, res) => {
       success: true,
       userName: user.name,
       token: req.params.token,
+      active: user.active,
+      cancelled: user.cancelled,
+      latitude: user.latitude,
+      longitude: user.longitude,
+      locationUpdatedAt: user.locationUpdatedAt,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const updateTrackingLocation = async (req, res) => {
+  const { latitude, longitude } = req.body;
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+
+  if (
+    latitude === undefined ||
+    latitude === null ||
+    longitude === undefined ||
+    longitude === null ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -90 ||
+    lat > 90 ||
+    lon < -180 ||
+    lon > 180
+  ) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Valid coordinates are required" });
+  }
+
+  try {
+    const updated = await User.updateTrackingLocation(
+      req.user.id,
+      req.params.token,
+      lat,
+      lon
+    );
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        message: "Tracking session is no longer active",
+      });
+    }
+    res.json({ success: true, locationUpdatedAt: new Date() });
+  } catch (error) {
+    console.error("Tracking location update error:", error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to update tracking location" });
   }
 };
 
@@ -176,4 +228,10 @@ const getAlertHistory = async (req, res) => {
   }
 };
 
-module.exports = { triggerSOS, getTrackingData, cancelSOS, getAlertHistory };
+module.exports = {
+  triggerSOS,
+  getTrackingData,
+  updateTrackingLocation,
+  cancelSOS,
+  getAlertHistory,
+};

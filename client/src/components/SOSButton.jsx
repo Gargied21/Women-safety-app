@@ -8,7 +8,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import api from "../utils/api";
 import useGeolocation from "../hooks/useGeolocation";
-import useSocket from "../hooks/useSocket";
+import useLiveTracking from "../hooks/useLiveTracking";
 
 const HOLD_DURATION = 3000; // 3-second hold to trigger
 
@@ -16,7 +16,6 @@ const SOSButton = () => {
   const [sosState, setSosState] = useState("idle"); // idle | holding | active | cancelled
   const [holdProgress, setHoldProgress] = useState(0);
   const [message, setMessage] = useState("");
-  const [trackingToken, setTrackingToken] = useState(null);
   const [demoMode, setDemoMode] = useState(false);
 
   const holdTimer = useRef(null);
@@ -25,7 +24,7 @@ const SOSButton = () => {
   const lastClickTime = useRef(0);
 
   const { getLocation, startTracking, stopTracking } = useGeolocation();
-  const { startBroadcasting, emitSOSCancelled } = useSocket();
+  const { startBroadcasting } = useLiveTracking();
 
   // Cleanup on unmount
   useEffect(() => {
@@ -88,7 +87,6 @@ const SOSButton = () => {
         longitude: coords.longitude,
       });
 
-      setTrackingToken(res.data.trackingToken);
       setDemoMode(res.data.demoMode || false);
       setMessage(
         res.data.demoMode
@@ -96,7 +94,7 @@ const SOSButton = () => {
           : `✅ ${res.data.message} Help is on the way.`
       );
 
-      // Start live location tracking via Socket.io
+      // Keep sending live locations while the SOS session is active.
       startTracking();
       broadcastCleanup.current = startBroadcasting(
         res.data.trackingToken,
@@ -114,11 +112,9 @@ const SOSButton = () => {
     if (!window.confirm("Are you sure you are safe and want to cancel the SOS alert?")) return;
     try {
       await api.delete("/api/sos/cancel");
-      emitSOSCancelled(trackingToken);
       stopTracking();
       broadcastCleanup.current?.();
       setSosState("cancelled");
-      setTrackingToken(null);
       setMessage("✅ You have been marked as safe. SOS cancelled.");
       setTimeout(() => { setSosState("idle"); setMessage(""); }, 4000);
     } catch {

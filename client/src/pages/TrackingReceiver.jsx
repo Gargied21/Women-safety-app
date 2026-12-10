@@ -1,11 +1,11 @@
 // client/src/pages/TrackingReceiver.jsx
 // Public page — emergency contacts open this link to watch live location
-// No authentication required. Receives real-time GPS via Socket.io.
+// No authentication required. Receives location updates through API polling.
 
 import React, { useState, useEffect, useRef } from "react";
 import { useParams } from "react-router-dom";
 import api from "../utils/api";
-import useSocket from "../hooks/useSocket";
+import useLiveTracking from "../hooks/useLiveTracking";
 
 // Dynamically load Leaflet only on client (avoids SSR issues)
 import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
@@ -40,7 +40,7 @@ const MapPanner = ({ position }) => {
 
 const TrackingReceiver = () => {
   const { token } = useParams();
-  const { watchLocation } = useSocket();
+  const { watchLocation } = useLiveTracking();
 
   const [status, setStatus] = useState("loading"); // loading | active | ended | error
   const [userName, setUserName] = useState("");
@@ -55,9 +55,24 @@ const TrackingReceiver = () => {
       .get(`/api/sos/track/${token}`)
       .then((res) => {
         setUserName(res.data.userName);
+        if (!res.data.active) {
+          setStatus(res.data.cancelled ? "ended" : "error");
+          return;
+        }
+        if (res.data.latitude !== null && res.data.longitude !== null) {
+          setPosition({
+            latitude: res.data.latitude,
+            longitude: res.data.longitude,
+          });
+          setLastUpdate(
+            res.data.locationUpdatedAt
+              ? new Date(res.data.locationUpdatedAt)
+              : null
+          );
+        }
         setStatus("active");
 
-        // 2. Subscribe to live location via Socket.io
+        // 2. Poll for location updates while the tracking session is active.
         cleanupRef.current = watchLocation(
           token,
           // onLocationUpdate
@@ -67,8 +82,8 @@ const TrackingReceiver = () => {
             setUpdateCount((c) => c + 1);
           },
           // onTrackingEnded
-          ({ message }) => {
-            setStatus("ended");
+          ({ cancelled }) => {
+            setStatus(cancelled ? "ended" : "error");
           }
         );
       })
