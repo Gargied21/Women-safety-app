@@ -19,6 +19,15 @@
   "functions": {
     "api/[...path].js": {
       "maxDuration": 10
+    },
+    "api/auth/[...path].js": {
+      "maxDuration": 10
+    },
+    "api/contacts/[...path].js": {
+      "maxDuration": 10
+    },
+    "api/sos/[...path].js": {
+      "maxDuration": 10
     }
   }
 }
