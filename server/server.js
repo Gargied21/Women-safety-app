@@ -4,6 +4,7 @@
 require("dotenv").config();
 const express = require("express");
 const http = require("http");
+const path = require("path");
 const cors = require("cors");
 const connectDB = require("./config/db");
 const { initSocket } = require("./socket");
@@ -25,7 +26,10 @@ initSocket(httpServer);
 // ── Middleware ──────────────────────────────────────────────
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || "http://localhost:3000",
+    origin:
+      process.env.CLIENT_URL ||
+      process.env.RENDER_EXTERNAL_URL ||
+      "http://localhost:3000",
     credentials: true,
   })
 );
@@ -41,10 +45,20 @@ app.get("/api/health", (req, res) =>
   res.json({ status: "OK", timestamp: new Date(), app: "SafeGuard Women Safety API" })
 );
 
-// 404 handler
-app.use("*", (req, res) =>
+// Keep unknown API requests as JSON 404 responses.
+app.use("/api", (req, res) =>
   res.status(404).json({ success: false, message: "Route not found" })
 );
+
+// Serve the React app when the client build exists (production deployment).
+const clientBuildPath = path.join(__dirname, "../client/build");
+app.use(express.static(clientBuildPath));
+app.get("*", (req, res, next) => {
+  if (req.path.startsWith("/api/")) return next();
+  res.sendFile(path.join(clientBuildPath, "index.html"), (error) => {
+    if (error) next(error);
+  });
+});
 
 const PORT = process.env.PORT || 5000;
 httpServer.listen(PORT, () => {
