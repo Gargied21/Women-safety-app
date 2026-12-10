@@ -4,7 +4,15 @@
   "outputDirectory": "client/build",
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/login",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/register",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/track/:token",
       "destination": "/index.html"
     }
   ],
